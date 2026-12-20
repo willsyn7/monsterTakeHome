@@ -1,0 +1,15 @@
+name = "monstertakehome"
+main = "worker/index.ts"
+compatibility_date = "2026-12-20"
+
+[vars]
+FIREBASE_PROJECT_ID = "takehomemonster-33447"
+ALLOWED_ORIGIN = "https://takehomemonster-33447.web.app,https://takehomemonster-33447.firebaseapp.com"
+STUB_FLIGHT_API = "false"
+FLIGHT_API_URL = "https://us-central1-crm-sdk.cloudfunctions.net/flightInfoChallenge"
+
+[[federated_credentials]]
+binding = "FIRESTORE"
+provider = "gcp"
+workload_identity_provider = "projects/542135749134/locations/global/workloadIdentityPools/workers/providers/cloudflare"
+scopes = ["https://www.googleapis.com/auth/datastore"]

@@ -8,7 +8,6 @@ coverage/
 # Local environment and deployment secrets
 .env
 .env.*
-!.env.example
 src/app/firebase-config.generated.ts
 .dev.vars
 .dev.vars.*

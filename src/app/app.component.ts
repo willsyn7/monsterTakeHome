@@ -5,6 +5,7 @@ import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 import { SiteFooterComponent } from './site-footer.component';
 import { auth } from './firebase';
+import { apiBaseUrl } from './firebase-config.generated';
 import { createUserWithEmailAndPassword, GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
 
 @Component({selector:'app-root', standalone:true, imports:[CommonModule,ReactiveFormsModule,SiteFooterComponent], template: `
@@ -36,5 +37,5 @@ export class AppComponent {
  save(){localStorage.setItem(this.key(),JSON.stringify(this.form.getRawValue()));}
  restore(){const s=localStorage.getItem(this.key());if(s)try{this.form.patchValue(JSON.parse(s));}catch{localStorage.removeItem(this.key());}}
  reviewDetails(){this.form.markAllAsTouched();if(this.form.valid){this.review=true;this.save();}}
- async submit(){if(this.busy)return;this.busy=true;this.error='';const idkey=localStorage.getItem(this.key()+':id')||crypto.randomUUID();localStorage.setItem(this.key()+':id',idkey);try{const token=await auth.currentUser?.getIdToken();if(!token)throw new Error('Authentication required');await firstValueFrom(this.http.post('/api/flight',this.form.getRawValue(),{headers:{'Idempotency-Key':idkey,'Authorization':`Bearer ${token}`}}));this.success=true;localStorage.removeItem(this.key());localStorage.removeItem(this.key()+':id');}catch{this.error='We couldn’t confirm receipt. Your details are saved. Please contact your travel advisor before trying again.';}finally{this.busy=false;}}
+ async submit(){if(this.busy)return;this.busy=true;this.error='';const idkey=localStorage.getItem(this.key()+':id')||crypto.randomUUID();localStorage.setItem(this.key()+':id',idkey);try{const token=await auth.currentUser?.getIdToken();if(!token)throw new Error('Authentication required');await firstValueFrom(this.http.post(`${apiBaseUrl}/api/flight`,this.form.getRawValue(),{headers:{'Idempotency-Key':idkey,'Authorization':`Bearer ${token}`}}));this.success=true;localStorage.removeItem(this.key());localStorage.removeItem(this.key()+':id');}catch{this.error='We couldn’t confirm receipt. Your details are saved. Please contact your travel advisor before trying again.';}finally{this.busy=false;}}
 }

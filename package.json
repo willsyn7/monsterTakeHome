@@ -10,7 +10,9 @@
     "test": "npm run test:server",
     "test:server": "node --import tsx server/app.test.ts && node --import tsx server/batch.integration.test.ts",
     "dev:stub": "STUB_FLIGHT_API=true npm run serve:api",
-    "dev": "concurrently -k \"npm:serve:api\" \"npm:serve:web\""
+    "dev": "concurrently -k \"npm:serve:api\" \"npm:serve:web\"",
+    "worker:dev": "npx wrangler dev",
+    "worker:deploy": "npx wrangler deploy"
   },
   "dependencies": {
     "@angular/animations": "^19.2.0",
