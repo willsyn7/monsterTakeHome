@@ -577,6 +577,7 @@ body {
     transform: translateX(22px) rotate(8deg);
   }
 }
+/* Respect reduced-motion preferences during submission. */
 @media (prefers-reduced-motion: reduce) {
   .plane-loader {
     animation: none;

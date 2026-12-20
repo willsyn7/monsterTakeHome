@@ -1,5 +1,6 @@
 import { Component, Input } from '@angular/core';
 
+// Keep the live region mounted so assistive technology can announce changes.
 @Component({
   selector: 'app-progress-status',
   standalone: true,

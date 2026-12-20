@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { CommonModule } from '@angular/common';
 import { afterNextRender, Component, ElementRef, Injector } from '@angular/core';
 import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
@@ -8,10 +8,18 @@ import {
   signInWithEmailAndPassword,
   signInWithPopup,
   signOut as firebaseSignOut,
+  type User,
 } from 'firebase/auth';
 import { firstValueFrom } from 'rxjs';
 import { apiBaseUrl } from './firebase-config.generated';
 import { auth } from './firebase';
+import {
+  clearInvitationCode,
+  readInvitation,
+  readInvitationCode,
+  saveInvitation,
+  type FlightInvitation,
+} from './flight-invitation';
 import { ProgressStatusComponent } from './progress-status.component';
 import { SiteFooterComponent } from './site-footer.component';
 import { translations, Locale, TranslationKey } from './translations';
@@ -43,6 +51,15 @@ export class AppComponent {
   busy = false;
   error = '';
   uid = '';
+  invitationRequired = Boolean(apiBaseUrl);
+  invitation: FlightInvitation | null = null;
+  checkingInvitation = false;
+  invitationError: TranslationKey = 'inviteRequired';
+  private invitationCode: string | null = this.invitationRequired ? readInvitationCode() : null;
+
+  get canSubmitFlights(): boolean {
+    return !this.invitationRequired || Boolean(this.invitation && this.invitation.expiresAt > Date.now());
+  }
 
   constructor(
     formBuilder: FormBuilder,
@@ -70,6 +87,7 @@ export class AppComponent {
         this.form.reset({ numOfGuests: 1 });
         this.review = false;
         this.success = false;
+        this.invitation = null;
       }
 
       this.signedIn = !!user;
@@ -77,6 +95,7 @@ export class AppComponent {
 
       if (user) {
         this.restore();
+        void this.checkInvitation(user);
       }
     });
   }
@@ -103,6 +122,7 @@ export class AppComponent {
     this.error = '';
 
     try {
+      // Google OAuth runs through Firebase. The Worker receives a Firebase ID token.
       if (method === 'google') {
         await signInWithPopup(auth, new GoogleAuthProvider());
       } else {
@@ -113,12 +133,55 @@ export class AppComponent {
         );
       }
       this.authForm.reset();
-      this.focusAfterRender('#flight-heading');
+      if (!this.invitationRequired) this.focusAfterRender('#flight-heading');
     } catch (error: unknown) {
       this.error = this.authError(error);
     } finally {
       this.busy = false;
     }
+  }
+
+  private async checkInvitation(user: User): Promise<void> {
+    if (!this.invitationRequired) return;
+    const code = this.invitationCode;
+
+    if (!code) {
+      this.invitation = readInvitation(user.uid);
+      this.invitationError = this.invitationCode === '' ? 'inviteInvalid' : 'inviteRequired';
+      this.focusAfterRender(this.canSubmitFlights ? '#flight-heading' : '#invite-heading');
+      return;
+    }
+
+    this.checkingInvitation = true;
+    try {
+      const token = await user.getIdToken();
+      const invitation = await firstValueFrom(
+        this.http.post<FlightInvitation>(`${apiBaseUrl}/api/invites/redeem`, { code }, {
+          headers: { Authorization: `Bearer ${token}` },
+        }),
+      );
+      if (auth.currentUser?.uid !== user.uid) return;
+
+      saveInvitation(user.uid, invitation);
+      clearInvitationCode();
+      this.invitationCode = null;
+      this.invitation = invitation;
+    } catch (error: unknown) {
+      if (auth.currentUser?.uid !== user.uid) return;
+      this.invitationError = error instanceof HttpErrorResponse && error.status === 403
+        ? 'inviteInvalid'
+        : 'inviteUnavailable';
+    } finally {
+      if (auth.currentUser?.uid === user.uid) {
+        this.checkingInvitation = false;
+        this.focusAfterRender(this.canSubmitFlights ? '#flight-heading' : '#invite-heading');
+      }
+    }
+  }
+
+  retryInvitation(): void {
+    const user = auth.currentUser;
+    if (user && !this.checkingInvitation) void this.checkInvitation(user);
   }
 
   private authError(error: unknown): string {
@@ -131,7 +194,7 @@ export class AppComponent {
   }
 
   async signOut(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || this.checkingInvitation) return;
     const draftKey = this.draftKey();
 
     try {
@@ -144,6 +207,7 @@ export class AppComponent {
     }
   }
 
+  // Focus the new heading after Angular renders each changed form step.
   private focusAfterRender(selector: string): void {
     afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
       injector: this.injector,
@@ -200,7 +264,7 @@ export class AppComponent {
   }
 
   async submit(): Promise<void> {
-    if (this.busy) return;
+    if (this.busy || !this.canSubmitFlights) return;
 
     this.busy = true;
     this.error = '';
@@ -217,6 +281,7 @@ export class AppComponent {
           headers: {
             'Idempotency-Key': key,
             Authorization: `Bearer ${token}`,
+            ...(this.invitation ? { 'X-Flight-Invite': this.invitation.inviteId } : {}),
           },
         }),
       );
@@ -230,7 +295,13 @@ export class AppComponent {
       this.focusAfterRender('#confirmation-title');
       sessionStorage.removeItem(this.draftKey());
       localStorage.removeItem(this.idempotencyKey());
-    } catch {
+    } catch (error: unknown) {
+      if (this.invitationRequired && error instanceof HttpErrorResponse && error.status === 403) {
+        this.invitation = null;
+        this.invitationError = 'inviteInvalid';
+        this.focusAfterRender('#invite-heading');
+        return;
+      }
       this.error =
         'We couldn’t confirm receipt. Your details are saved in this tab. Please contact your travel advisor before trying again.';
     } finally {

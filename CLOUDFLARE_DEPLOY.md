@@ -109,3 +109,33 @@ npx firebase deploy --only hosting
 3. Submit a test flight. Confirm the page reports success and a `flightSubmissions` document appears in the default Firestore database.
 
 Cloudflare Worker logs are available in the Worker’s **Observability / Logs** view. Flight request and processing state data are stored in Firestore.
+
+## Reviewer invitations
+
+From WSL, sign in to `gcloud` with an account that can create documents in
+`takehomemonster-33447`. Generate a fresh invitation just before sending the
+review email:
+
+```sh
+node scripts/create-flight-invite.mjs
+```
+
+The command prints a Firebase Hosting link and the UTC expiration time. The
+invite expires seven days after it is issued, including after redemption.
+Treat the link as a credential until the reviewer claims it. Firestore stores
+the SHA-256 hash of the code and records the first Firebase user ID to redeem it.
+
+### How redemption works
+
+Angular reads the invite code from the URL fragment and removes it from the
+address bar. Once signed in, the app posts the code to
+`POST /api/invites/redeem` with the Firebase ID token. The Worker checks
+expiration and claims the invite for the first signed-in account to redeem it.
+The same account can reopen the original link before expiration.
+
+Angular sends the resulting invite ID in `X-Flight-Invite` with the Firebase ID
+token on submission. The Worker enforces the bound account and expiry on both
+flight routes. An absent, invalid, expired, or mismatched invite returns 403.
+
+Deploy Hosting and the Worker together when rolling out the invitation flow.
+Generate the reviewer's invite shortly before sending the email.

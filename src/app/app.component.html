@@ -1,4 +1,5 @@
 <div class="app-shell">
+  <!-- Keyboard users can bypass the header and jump to the form. -->
   <a class="skip-link" href="#main-content">{{ t('skipToContent') }}</a>
   <div class="utility-bar">
     <div class="utility-inner">
@@ -55,7 +56,7 @@
     >
       844-648-2229
     </a>
-    <button *ngIf="signedIn" class="signout" type="button" [disabled]="busy" (click)="signOut()">
+    <button *ngIf="signedIn" class="signout" type="button" [disabled]="busy || checkingInvitation" (click)="signOut()">
       {{ t('signOut') }}
     </button>
   </header>
@@ -99,7 +100,20 @@
       </form>
     </section>
 
-    <section *ngIf="signedIn" class="card">
+    <section *ngIf="signedIn && !canSubmitFlights" class="card">
+      <h2 id="invite-heading" tabindex="-1">{{ t('inviteHeading') }}</h2>
+      <p *ngIf="!checkingInvitation" role="status">{{ t(invitationError) }}</p>
+      <button
+        *ngIf="!checkingInvitation && invitationError === 'inviteUnavailable'"
+        class="primary full"
+        type="button"
+        (click)="retryInvitation()"
+      >
+        {{ t('inviteRetry') }}
+      </button>
+    </section>
+
+    <section *ngIf="signedIn && canSubmitFlights" class="card">
       <div *ngIf="!success" class="step">
         {{ t(review ? 'review' : 'arrival') }}
       </div>
@@ -132,7 +146,7 @@
         {{ error }}
       </div>
 
-      <!-- Persistent labels and inline validation keep field names and errors visible. -->
+      <!-- Field errors are visible and linked to each invalid input for assistive technology. -->
       <form *ngIf="!review && !success" [formGroup]="form" (ngSubmit)="reviewDetails()" novalidate>
         <label>
           {{ t('airline') }}
@@ -231,7 +245,7 @@
     </section>
     <app-progress-status
       class="submission-progress"
-      [message]="busy ? t(signedIn && review ? 'sending' : 'signing') : ''"
+      [message]="checkingInvitation ? t('inviteChecking') : busy ? t(signedIn && review ? 'sending' : 'signing') : ''"
     ></app-progress-status>
   </main>
 

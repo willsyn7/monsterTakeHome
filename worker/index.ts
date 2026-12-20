@@ -1,5 +1,8 @@
-import { payload, validate, submitBatch, type SubmissionResult } from '../shared/flights';
+import { payload, submitBatch, validate, type SubmissionResult } from '../shared/flights';
+import { hasActiveInvite, redeemInvite } from './invites';
+
 interface Env {
+  // Cloudflare supplies Google credentials through the federated Firestore binding.
   FIRESTORE: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
   FIREBASE_PROJECT_ID: string;
   ALLOWED_ORIGIN: string;
@@ -13,12 +16,11 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const jwksUrl =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const encoder = new TextEncoder();
-const firestoreDatabaseName = (projectId: string) =>
-  `projects/${projectId}/databases/(default)`;
+const firestoreDatabaseName = (projectId: string) => `projects/${projectId}/databases/(default)`;
 const firestoreDatabaseRoot = (projectId: string) =>
   `https://firestore.googleapis.com/v1/${firestoreDatabaseName(projectId)}`;
 const firestoreRoot = (projectId: string) =>
-  `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
+  `${firestoreDatabaseRoot(projectId)}/documents`;
 
 function firestoreFields(value: Record<string, unknown>): Record<string, unknown> {
   return Object.fromEntries(
@@ -153,6 +155,7 @@ function decodeBase64Url(value: string): Uint8Array {
   return Uint8Array.from(binary, (char) => char.charCodeAt(0));
 }
 
+// Firebase issues the ID token after sign-in. Verify its signature and project claims here.
 async function verifyFirebaseToken(token: string, projectId: string): Promise<string> {
   const parts = token.split('.');
   if (parts.length !== 3) throw new Error('Invalid token');
@@ -234,6 +237,7 @@ async function submitFlight(
   };
   let createdSubmission = false;
   try {
+    // Firestore creates the record only once per user and idempotency key.
     createdSubmission = await createSubmission(env, env.FIREBASE_PROJECT_ID, id, {
       ...record,
       flight: data,
@@ -331,7 +335,8 @@ async function readJsonBody(request: Request): Promise<unknown> {
   }
 }
 
-async function handler(request: Request, env: Env): Promise<Response> {
+// Cloudflare Worker entry point for CORS, authentication, and flight API routes.
+async function handleRequest(request: Request, env: Env): Promise<Response> {
   const origin = request.headers.get('Origin') || '';
   const allowedOrigins = (env.ALLOWED_ORIGIN || '')
     .split(',')
@@ -345,21 +350,24 @@ async function handler(request: Request, env: Env): Promise<Response> {
       headers: {
         'Access-Control-Allow-Origin': origin,
         'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, Idempotency-Key, X-Flight-Invite',
         'Access-Control-Max-Age': '86400',
         Vary: 'Origin',
       },
     });
-  const url = new URL(request.url);
-  if (url.pathname === '/api/health' && request.method === 'GET')
+  const { pathname } = new URL(request.url);
+  if (pathname === '/api/health' && request.method === 'GET')
     return json({ ok: true, stub: env.STUB_FLIGHT_API === 'true' }, 200, origin);
-  if (url.pathname !== '/api/flight' && url.pathname !== '/api/flights/batch')
+  const isInviteRoute = pathname === '/api/invites/redeem';
+  const isSubmissionRoute = pathname === '/api/flight' || pathname === '/api/flights/batch';
+  if (!isInviteRoute && !isSubmissionRoute) {
     return json({ error: 'Not found.' }, 404, origin);
+  }
   if (request.method !== 'POST') return json({ error: 'Method not allowed.' }, 405, origin);
   let uid: string;
   try {
     const authorization = request.headers.get('Authorization') || '';
-    if (env.STUB_FLIGHT_API === 'true' && !authorization) uid = 'dev-traveler';
+    if (!isInviteRoute && env.STUB_FLIGHT_API === 'true' && !authorization) uid = 'dev-traveler';
     else if (!authorization.startsWith('Bearer '))
       return json({ error: 'Authentication required.' }, 401, origin);
     else uid = await verifyFirebaseToken(authorization.slice(7), env.FIREBASE_PROJECT_ID);
@@ -375,7 +383,29 @@ async function handler(request: Request, env: Env): Promise<Response> {
     }
     return json({ error: 'Malformed JSON.' }, 400, origin);
   }
-  if (url.pathname === '/api/flight') {
+  const fetchDocument = (path: string, init?: RequestInit) =>
+    firestoreFetch(env, env.FIREBASE_PROJECT_ID, path, init);
+  try {
+    if (isInviteRoute) {
+      const code = body && typeof body === 'object' && 'code' in body ? body.code : undefined;
+      const invite = await redeemInvite(fetchDocument, sha256, code, uid);
+      if (!invite) {
+        return json({ error: 'This invite is invalid, expired, or already claimed.' }, 403, origin);
+      }
+      return json(invite, 200, origin);
+    }
+    // Signing in proves identity. A claimed invite grants permission to submit live flights.
+    if (env.STUB_FLIGHT_API !== 'true') {
+      const inviteId = request.headers.get('X-Flight-Invite') || '';
+      if (!(await hasActiveInvite(fetchDocument, inviteId, uid))) {
+        return json({ error: 'A valid flight invitation is required.' }, 403, origin);
+      }
+    }
+  } catch {
+    return json({ error: 'Invitation service is temporarily unavailable.' }, 503, origin);
+  }
+
+  if (pathname === '/api/flight') {
     const result = await submitFlight(env, uid, request.headers.get('Idempotency-Key') || '', body);
     return json(result.body, result.status, origin);
   }
@@ -386,4 +416,4 @@ async function handler(request: Request, env: Env): Promise<Response> {
   return json({ results }, 200, origin);
 }
 
-export default { fetch: handler };
+export default { fetch: handleRequest };

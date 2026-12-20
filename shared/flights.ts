@@ -53,6 +53,7 @@ export function payload(flight: any): Record<string, unknown> {
   return result;
 }
 
+// Batch processing keeps results in input order even when requests finish out of order.
 export async function runPool<T, R>(
   items: T[],
   limit: number,
@@ -87,6 +88,7 @@ function batchState({ status, body }: SubmissionResult): string {
   return 'not_attempted';
 }
 
+// Run at most three submissions at once and report each item's outcome independently.
 export function submitBatch(
   items: unknown[],
   submit: (key: string, flight: unknown) => Promise<SubmissionResult>,

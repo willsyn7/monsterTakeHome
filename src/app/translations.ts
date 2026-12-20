@@ -1,5 +1,11 @@
 export const translations = {
   en: {
+    inviteHeading: 'Flight invitation',
+    inviteChecking: 'Checking your invitation…',
+    inviteRequired: 'Open the invitation link from your email to continue.',
+    inviteInvalid: 'This invitation has expired, is invalid, or belongs to another account.',
+    inviteUnavailable: 'We could not check your invitation. Please try again.',
+    inviteRetry: 'Check invitation again',
     skipToContent: 'Skip to main content',
     airlineError: 'Enter your airline.',
     flightNumberError: 'Enter your flight number.',
@@ -43,6 +49,12 @@ export const translations = {
     vacation: 'Vacation soon!',
   },
   es: {
+    inviteHeading: 'Invitación de vuelo',
+    inviteChecking: 'Comprobando tu invitación…',
+    inviteRequired: 'Abre el enlace de invitación de tu correo para continuar.',
+    inviteInvalid: 'Esta invitación caducó, no es válida o pertenece a otra cuenta.',
+    inviteUnavailable: 'No pudimos comprobar tu invitación. Inténtalo de nuevo.',
+    inviteRetry: 'Comprobar invitación de nuevo',
     skipToContent: 'Ir al contenido principal',
     airlineError: 'Ingresa tu aerolínea.',
     flightNumberError: 'Ingresa tu número de vuelo.',

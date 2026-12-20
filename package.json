@@ -7,7 +7,7 @@
     "serve:api": "STUB_FLIGHT_API=true node --env-file=.env --watch --import tsx server/index.ts",
     "serve:web": "node scripts/generate-firebase-config.mjs --local-api && ng serve --host localhost --port 3000 --proxy-config proxy.conf.json",
     "build": "node scripts/generate-firebase-config.mjs && ng build",
-    "test": "npm run test:server",
+    "test": "npm run test:server && node --import tsx --test worker/invites.test.ts",
     "test:server": "node --import tsx server/app.test.ts && node --import tsx server/batch.integration.test.ts",
     "worker:dev": "npx wrangler dev",
     "worker:deploy": "npx wrangler deploy"
