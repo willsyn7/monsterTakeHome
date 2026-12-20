@@ -40,6 +40,7 @@ const authErrorMessages: Record<string, string> = {
   standalone: true,
   imports: [CommonModule, ReactiveFormsModule, SiteFooterComponent, ProgressStatusComponent],
   templateUrl: './app.component.html',
+  host: { '(window:hashchange)': 'openInvitationLink()' },
 })
 export class AppComponent {
   locale: Locale = localStorage.getItem('airport-locale') === 'es' ? 'es' : 'en';
@@ -55,6 +56,7 @@ export class AppComponent {
   invitation: FlightInvitation | null = null;
   checkingInvitation = false;
   invitationError: TranslationKey = 'inviteRequired';
+  private invitationCheck = 0;
   private invitationCode: string | null = this.invitationRequired ? readInvitationCode() : null;
 
   get canSubmitFlights(): boolean {
@@ -141,12 +143,26 @@ export class AppComponent {
     }
   }
 
+  openInvitationLink(): void {
+    // Opening a link in the same tab can change only the fragment, without reloading Angular.
+    if (!this.invitationRequired || !new URLSearchParams(location.hash.slice(1)).has('invite')) {
+      return;
+    }
+    this.invitationCode = readInvitationCode();
+    this.invitation = null;
+    const user = auth.currentUser;
+    if (user) void this.checkInvitation(user);
+  }
+
   private async checkInvitation(user: User): Promise<void> {
     if (!this.invitationRequired) return;
+    const check = ++this.invitationCheck;
+    const isCurrentCheck = () => check === this.invitationCheck && auth.currentUser?.uid === user.uid;
     const code = this.invitationCode;
 
     if (!code) {
-      this.invitation = readInvitation(user.uid);
+      this.checkingInvitation = false;
+      this.invitation = code === '' ? null : readInvitation(user.uid);
       this.invitationError = this.invitationCode === '' ? 'inviteInvalid' : 'inviteRequired';
       this.focusAfterRender(this.canSubmitFlights ? '#flight-heading' : '#invite-heading');
       return;
@@ -160,19 +176,19 @@ export class AppComponent {
           headers: { Authorization: `Bearer ${token}` },
         }),
       );
-      if (auth.currentUser?.uid !== user.uid) return;
+      if (!isCurrentCheck()) return;
 
       saveInvitation(user.uid, invitation);
       clearInvitationCode();
       this.invitationCode = null;
       this.invitation = invitation;
     } catch (error: unknown) {
-      if (auth.currentUser?.uid !== user.uid) return;
+      if (!isCurrentCheck()) return;
       this.invitationError = error instanceof HttpErrorResponse && error.status === 403
         ? 'inviteInvalid'
         : 'inviteUnavailable';
     } finally {
-      if (auth.currentUser?.uid === user.uid) {
+      if (isCurrentCheck()) {
         this.checkingInvitation = false;
         this.focusAfterRender(this.canSubmitFlights ? '#flight-heading' : '#invite-heading');
       }

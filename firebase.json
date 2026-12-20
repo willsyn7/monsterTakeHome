@@ -11,12 +11,23 @@
       "**/node_modules/**"
     ],
     "predeploy": [
-      "npm run build"
+      "npm run build -- --configuration production"
     ],
     "rewrites": [
       {
         "source": "**",
         "destination": "/index.html"
+      }
+    ],
+    "headers": [
+      {
+        "source": "**",
+        "headers": [
+          {
+            "key": "Cache-Control",
+            "value": "no-cache"
+          }
+        ]
       }
     ]
   }
