@@ -1,0 +1,38 @@
+# Dependencies and generated builds
+node_modules/
+dist/
+.angular/
+functions/lib/
+coverage/
+
+# Local environment and deployment secrets
+.env
+.env.*
+!.env.example
+src/app/firebase-config.generated.ts
+.dev.vars
+.dev.vars.*
+.firebase/
+.wrangler/
+service-account*.json
+firebase-adminsdk*.json
+*serviceAccount*.json
+*.pem
+*.p12
+*.pfx
+*.key
+
+# Local agent instructions, skills, and machine configuration
+.agents/
+.codex/
+.aws/
+skills-lock.json
+Welcome to Monster Reservations Group.htm
+Welcome to Monster Reservations Group_files/
+
+# CLI and local runtime logs
+firebase-debug.log
+firestore-debug.log
+ui-debug.log
+*.log
+*:Zone.Identifier

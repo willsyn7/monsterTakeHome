@@ -1,0 +1,10 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Flight submission records are written only by the trusted Admin SDK.
+    // The browser has no direct access to this collection or any other data.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
