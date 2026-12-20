@@ -1,0 +1,267 @@
+<div class="app-shell">
+  <a class="skip-link" href="#main-content">{{ t('skipToContent') }}</a>
+  <div class="utility-bar">
+    <div class="utility-inner">
+      <div class="utility-left">
+        <a class="utility-phone" href="tel:+18446482229">844-648-2229</a>
+
+        <div class="language-options" aria-label="Language selection">
+          <button
+            type="button"
+            [class.language-selected]="locale === 'en'"
+            [attr.aria-pressed]="locale === 'en'"
+            aria-label="English"
+            (click)="setLocale('en')"
+          >
+            <img
+              src="https://monsterrg.com/wp-content/plugins/gtranslate/flags/16/en-us.png"
+              alt=""
+            />
+            EN
+          </button>
+          <button
+            type="button"
+            [class.language-selected]="locale === 'es'"
+            [attr.aria-pressed]="locale === 'es'"
+            aria-label="Español"
+            (click)="setLocale('es')"
+          >
+            <img src="https://monsterrg.com/wp-content/plugins/gtranslate/flags/16/es.png" alt="" />
+            ES
+          </button>
+        </div>
+      </div>
+
+      <a
+        class="utility-facebook"
+        href="https://www.facebook.com/MRGVacations/"
+        target="_blank"
+        rel="noopener noreferrer"
+      >
+        {{ t('facebook') }}
+      </a>
+    </div>
+  </div>
+
+  <header>
+    <a class="brand" href="#" aria-label="Monster Reservations Group home">
+      <img class="brand-logo" src="assets/monster-logo.png" alt="" />
+      MONSTER RESERVATIONS GROUP <span class="travel">TRAVEL</span>
+    </a>
+    <a
+      class="mobile-phone"
+      href="tel:+18446482229"
+      aria-label="Call Monster Reservations Group at 844-648-2229"
+    >
+      844-648-2229
+    </a>
+    <button *ngIf="signedIn" class="signout" type="button" [disabled]="busy" (click)="signOut()">
+      {{ t('signOut') }}
+    </button>
+  </header>
+
+  <main id="main-content" tabindex="-1">
+    <section class="intro">
+      <span class="eyebrow">{{ t('company') }}</span>
+      <h1>{{ t('smooth') }}</h1>
+      <p>{{ t('mission') }}</p>
+      <span class="tagline">{{ t('vacation') }}</span>
+    </section>
+
+    <section *ngIf="!signedIn" class="card">
+      <h2 id="sign-in-heading" tabindex="-1">{{ t('welcome') }}</h2>
+      <p class="muted">{{ t('signinshare') }}</p>
+      <div *ngIf="error" class="error" role="alert">{{ error }}</div>
+
+      <button class="google" type="button" [disabled]="busy" (click)="signIn('google')">
+        {{ t('google') }}
+      </button>
+      <div class="divider">{{ t('orEmail') }}</div>
+
+      <!-- Persistent labels give each input an explicit accessible name. -->
+      <form [formGroup]="authForm" (ngSubmit)="signIn('email')" ngNativeValidate>
+        <label>
+          {{ t('email') }}
+          <input type="email" formControlName="email" autocomplete="email" required />
+        </label>
+        <label>
+          {{ t('password') }}
+          <input
+            type="password"
+            formControlName="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <button class="primary full" [disabled]="busy" type="submit">
+          {{ t(busy ? 'signing' : 'signin') }}
+        </button>
+      </form>
+    </section>
+
+    <section *ngIf="signedIn" class="card">
+      <div *ngIf="!success" class="step">
+        {{ t(review ? 'review' : 'arrival') }}
+      </div>
+      <h2 *ngIf="!success" id="flight-heading" tabindex="-1">
+        {{ t(review ? 'check' : 'tell') }}
+      </h2>
+      <p *ngIf="!success" class="muted">{{ t('flightlands') }}</p>
+
+      <section
+        *ngIf="success"
+        class="confirmation"
+        aria-labelledby="confirmation-title"
+        tabindex="-1"
+      >
+        <div class="confirmation-check" aria-hidden="true">✓</div>
+        <p class="confirmation-kicker">
+          {{ locale === 'es' ? 'CONFIRMACIÓN' : 'CONFIRMATION' }}
+        </p>
+        <h2 id="confirmation-title" tabindex="-1">{{ t('receivedTitle') }}</h2>
+        <p class="confirmation-message">{{ t('thanks') }}</p>
+        <p class="confirmation-next">{{ t('nextStep') }}</p>
+
+        <div class="confirmation-recap">
+          <h3>{{ t('recapTitle') }}</h3>
+          <ng-container *ngTemplateOutlet="arrivalRecap"></ng-container>
+        </div>
+      </section>
+
+      <div *ngIf="!success && !review && error" class="error" role="alert">
+        {{ error }}
+      </div>
+
+      <!-- Persistent labels and inline validation keep field names and errors visible. -->
+      <form *ngIf="!review && !success" [formGroup]="form" (ngSubmit)="reviewDetails()" novalidate>
+        <label>
+          {{ t('airline') }}
+          <input
+            formControlName="airline"
+            autocomplete="organization"
+            id="airline"
+            required
+            [attr.aria-invalid]="invalid('airline') || null"
+            [attr.aria-describedby]="invalid('airline') ? 'airline-error' : null"
+          />
+          <small *ngIf="invalid('airline')" id="airline-error">{{ t('airlineError') }}</small>
+        </label>
+
+        <label>
+          {{ t('flight') }}
+          <input
+            formControlName="flightNumber"
+            autocomplete="off"
+            id="flightNumber"
+            required
+            [attr.aria-invalid]="invalid('flightNumber') || null"
+            [attr.aria-describedby]="invalid('flightNumber') ? 'flightNumber-error' : null"
+          />
+          <small *ngIf="invalid('flightNumber')" id="flightNumber-error">{{
+            t('flightNumberError')
+          }}</small>
+        </label>
+
+        <div class="row">
+          <label>
+            {{ t('date') }}
+            <input
+              type="date"
+              formControlName="arrivalDate"
+              id="arrivalDate"
+              required
+              [attr.aria-invalid]="invalid('arrivalDate') || null"
+              [attr.aria-describedby]="invalid('arrivalDate') ? 'arrivalDate-error' : null"
+            />
+            <small *ngIf="invalid('arrivalDate')" id="arrivalDate-error">{{
+              t('arrivalDateError')
+            }}</small>
+          </label>
+          <label>
+            {{ t('time') }}
+            <input
+              type="time"
+              formControlName="arrivalTime"
+              id="arrivalTime"
+              required
+              [attr.aria-invalid]="invalid('arrivalTime') || null"
+              [attr.aria-describedby]="invalid('arrivalTime') ? 'arrivalTime-error' : null"
+            />
+            <small *ngIf="invalid('arrivalTime')" id="arrivalTime-error">{{
+              t('arrivalTimeError')
+            }}</small>
+          </label>
+        </div>
+
+        <label>
+          {{ t('travelers') }}
+          <input
+            type="number"
+            min="1"
+            step="1"
+            formControlName="numOfGuests"
+            id="numOfGuests"
+            required
+            [attr.aria-invalid]="invalid('numOfGuests') || null"
+            [attr.aria-describedby]="invalid('numOfGuests') ? 'numOfGuests-error' : null"
+          />
+          <small *ngIf="invalid('numOfGuests')" id="numOfGuests-error">{{
+            t('numOfGuestsError')
+          }}</small>
+        </label>
+
+        <label>
+          {{ t('notes') }} <span class="optional">{{ t('optional') }}</span>
+          <textarea rows="3" formControlName="comments" [placeholder]="t('pickupNotes')"></textarea>
+        </label>
+
+        <button class="primary full" type="submit">{{ t('reviewButton') }}</button>
+      </form>
+
+      <div *ngIf="review && !success">
+        <div *ngIf="error" class="error" role="alert">{{ error }}</div>
+        <ng-container *ngTemplateOutlet="arrivalRecap"></ng-container>
+        <button class="textbutton" type="button" [disabled]="busy" (click)="editDetails()">
+          {{ t('edit') }}
+        </button>
+        <button class="primary full" [disabled]="busy" type="button" (click)="submit()">
+          {{ t(busy ? 'sending' : 'send') }}
+        </button>
+      </div>
+    </section>
+    <app-progress-status
+      class="submission-progress"
+      [message]="busy ? t(signedIn && review ? 'sending' : 'signing') : ''"
+    ></app-progress-status>
+  </main>
+
+  <app-site-footer [locale]="locale"></app-site-footer>
+</div>
+<ng-template #arrivalRecap>
+  <dl>
+    <div>
+      <dt>{{ t('airline') }}</dt>
+      <dd>{{ form.value.airline }}</dd>
+    </div>
+    <div>
+      <dt>{{ t('flight') }}</dt>
+      <dd>{{ form.value.flightNumber }}</dd>
+    </div>
+    <div>
+      <dt>{{ t('date') }}</dt>
+      <dd>{{ form.value.arrivalDate }}</dd>
+    </div>
+    <div>
+      <dt>{{ t('time') }}</dt>
+      <dd>{{ form.value.arrivalTime }}</dd>
+    </div>
+    <div>
+      <dt>{{ t('travelers') }}</dt>
+      <dd>{{ form.value.numOfGuests }}</dd>
+    </div>
+    <div>
+      <dt>{{ t('notes') }}</dt>
+      <dd>{{ form.value.comments || '—' }}</dd>
+    </div>
+  </dl>
+</ng-template>

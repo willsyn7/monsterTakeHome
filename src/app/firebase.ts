@@ -1,6 +1,6 @@
-import {initializeApp} from 'firebase/app';
-import {getAuth} from 'firebase/auth';
-import {firebaseApiKey} from './firebase-config.generated';
+import { initializeApp } from 'firebase/app';
+import { getAuth } from 'firebase/auth';
+import { firebaseApiKey } from './firebase-config.generated';
 
 const firebaseApp = initializeApp({
   apiKey: firebaseApiKey,

@@ -1,41 +1,240 @@
-import { Component } from '@angular/core';
-import { CommonModule } from '@angular/common';
-import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { HttpClient } from '@angular/common/http';
+import { CommonModule } from '@angular/common';
+import { afterNextRender, Component, ElementRef, Injector } from '@angular/core';
+import { FormBuilder, FormGroup, ReactiveFormsModule, Validators } from '@angular/forms';
+import {
+  GoogleAuthProvider,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  signInWithPopup,
+  signOut as firebaseSignOut,
+} from 'firebase/auth';
 import { firstValueFrom } from 'rxjs';
-import { SiteFooterComponent } from './site-footer.component';
-import { auth } from './firebase';
 import { apiBaseUrl } from './firebase-config.generated';
-import { createUserWithEmailAndPassword, GoogleAuthProvider, onAuthStateChanged, signInWithEmailAndPassword, signInWithPopup, signOut as firebaseSignOut } from 'firebase/auth';
+import { auth } from './firebase';
+import { ProgressStatusComponent } from './progress-status.component';
+import { SiteFooterComponent } from './site-footer.component';
+import { translations, Locale, TranslationKey } from './translations';
 
-@Component({selector:'app-root', standalone:true, imports:[CommonModule,ReactiveFormsModule,SiteFooterComponent], template: `
-<div class="app-shell"><div class="utility-bar"><div class="utility-inner"><div class="utility-left"><a class="utility-phone" href="tel:+18446482229">844-648-2229</a><div class="language-options" aria-label="Language selection"><button type="button" [class.language-selected]="locale==='en'" [attr.aria-pressed]="locale==='en'" aria-label="English" (click)="setLocale('en')"><img src="https://monsterrg.com/wp-content/plugins/gtranslate/flags/16/en-us.png" alt=""> EN</button><button type="button" [class.language-selected]="locale==='es'" [attr.aria-pressed]="locale==='es'" aria-label="Español" (click)="setLocale('es')"><img src="https://monsterrg.com/wp-content/plugins/gtranslate/flags/16/es.png" alt=""> ES</button></div></div><a class="utility-facebook" href="https://www.facebook.com/MRGVacations/" target="_blank" rel="noopener noreferrer">{{t('facebook')}}</a></div></div><header><a class="brand" href="#" aria-label="Monster Reservations Group home"><img class="brand-logo" src="assets/monster-logo.png" alt=""> MONSTER RESERVATIONS GROUP <span class="travel">TRAVEL</span></a><a class="mobile-phone" href="tel:+18446482229" aria-label="Call Monster Reservations Group at 844-648-2229">844-648-2229</a><button class="signout" type="button" *ngIf="signedIn" (click)="signOut()">Sign out</button></header>
-<main><section class="intro"><span class="eyebrow">{{t('company')}}</span><h1>{{t('smooth')}}</h1><p>{{t('mission')}}</p><span class="tagline">{{t('vacation')}}</span></section><section class="card" *ngIf="!signedIn"><h2>{{t('welcome')}}</h2><p class="muted">{{t('signinshare')}}</p><div class="error" *ngIf="error" role="alert">{{error}}</div><button class="google" (click)="signIn('google')">{{t('google')}}</button><div class="divider">{{t('orEmail')}}</div><!-- WCAG: Inputs are wrapped by persistent visible labels so their accessible names are explicit. -->
-<form [formGroup]="authForm" (ngSubmit)="signIn('email')"><label>{{t('email')}}<input type="email" formControlName="email" autocomplete="email"></label><label>{{t('password')}}<input type="password" formControlName="password" autocomplete="current-password"></label><button class="primary full" [disabled]="busy">{{busy?'Signing in…':'Sign in'}}</button><button type="button" class="textbutton" (click)="createAccount()">{{t('create')}}</button></form><!-- WCAG: Announce async progress through a polite live status without moving keyboard focus. -->
-<div class="loading-status" *ngIf="busy" role="status" aria-live="polite"><span class="plane-loader" aria-hidden="true">✈</span><span>{{t('signing')}}</span></div></section>
-<section class="card" *ngIf="signedIn"><div class="step" *ngIf="!success">{{review?'REVIEW YOUR DETAILS':'ARRIVAL DETAILS'}}</div><h2 *ngIf="!success">{{review?'Check your arrival details':'Tell us about your flight'}}</h2><p class="muted" *ngIf="!success">{{t('flightlands')}}</p>
-<section *ngIf="success" class="confirmation" aria-labelledby="confirmation-title" tabindex="-1"><div class="confirmation-check" aria-hidden="true">✓</div><p class="confirmation-kicker">{{locale==='es'?'CONFIRMACIÓN':'CONFIRMATION'}}</p><h2 id="confirmation-title">{{t('receivedTitle')}}</h2><p class="confirmation-message">{{t('thanks')}}</p><p class="confirmation-next">{{t('nextStep')}}</p><div class="confirmation-recap"><h3>{{t('recapTitle')}}</h3><dl><div><dt>{{t('airline')}}</dt><dd>{{form.value.airline}}</dd></div><div><dt>{{t('flight')}}</dt><dd>{{form.value.flightNumber}}</dd></div><div><dt>{{t('date')}}</dt><dd>{{form.value.arrivalDate}}</dd></div><div><dt>{{t('time')}}</dt><dd>{{form.value.arrivalTime}}</dd></div><div><dt>{{t('travelers')}}</dt><dd>{{form.value.numOfGuests}}</dd></div><div><dt>{{t('notes')}}</dt><dd>{{form.value.comments||'—'}}</dd></div></dl></div></section>
-<div *ngIf="!success && !review && error" class="error" role="alert">{{error}}</div>
-<!-- WCAG: Persistent labels and inline validation text keep field purpose and errors visible. -->
-<form *ngIf="!review && !success" [formGroup]="form" (ngSubmit)="reviewDetails()" novalidate><label>{{t('airline')}}<input formControlName="airline" autocomplete="organization"><small *ngIf="invalid('airline')">Enter your airline.</small></label><label>{{t('flight')}}<input formControlName="flightNumber" autocomplete="off"><small *ngIf="invalid('flightNumber')">Enter your flight number.</small></label><div class="row"><label>{{t('date')}}<input type="date" formControlName="arrivalDate"><small *ngIf="invalid('arrivalDate')">Choose a valid arrival date.</small></label><label>{{t('time')}}<input type="time" formControlName="arrivalTime"><small *ngIf="invalid('arrivalTime')">Enter the local landing time.</small></label></div><label>{{t('travelers')}}<input type="number" min="1" step="1" formControlName="numOfGuests"><small *ngIf="invalid('numOfGuests')">Enter at least one traveler.</small></label><label >{{t('notes')}} <span class="optional">{{t('optional')}}</span><textarea rows="3" formControlName="comments" placeholder="{{t('pickupNotes')}}"></textarea></label><button class="primary full" type="submit">{{t('reviewButton')}}</button></form>
-<div *ngIf="review && !success"><div *ngIf="error" class="error" role="alert">{{error}}</div><dl><div><dt>{{t('airline')}}</dt><dd>{{form.value.airline}}</dd></div><div><dt>{{t('flight')}}</dt><dd>{{form.value.flightNumber}}</dd></div><div><dt>{{t('date')}}</dt><dd>{{form.value.arrivalDate}}</dd></div><div><dt>{{t('time')}}</dt><dd>{{form.value.arrivalTime}}</dd></div><div><dt>{{t('travelers')}}</dt><dd>{{form.value.numOfGuests}}</dd></div><div><dt>Pickup notes</dt><dd>{{form.value.comments||'—'}}</dd></div></dl><button class="textbutton" (click)="review=false">{{t('edit')}}</button><button class="primary full" [disabled]="busy" (click)="submit()">{{busy?'Sending arrival details…':'Send arrival details'}}</button></div>
-<!-- WCAG: Submission progress is announced to assistive technology. -->
-<div class="status" *ngIf="busy" role="status" aria-live="polite"><span class="plane-loader" aria-hidden="true">✈</span> {{review?'Sending arrival details…':'Signing in…'}}</div>
-</section></main>
-<app-site-footer [locale]="locale"></app-site-footer></div>`})
+type SignInMethod = 'email' | 'google';
+
+const authErrorMessages: Record<string, string> = {
+  'auth/invalid-credential': 'Email or password is incorrect.',
+  'auth/invalid-email': 'Enter a valid email address.',
+  'auth/popup-closed-by-user': 'Google sign-in was closed before it finished.',
+  'auth/popup-blocked': 'Allow popups for this site, then try Google sign-in again.',
+  'auth/unauthorized-domain':
+    'This site is not authorized for Firebase sign-in. Add its domain in Firebase Authentication settings.',
+};
+
+@Component({
+  selector: 'app-root',
+  standalone: true,
+  imports: [CommonModule, ReactiveFormsModule, SiteFooterComponent, ProgressStatusComponent],
+  templateUrl: './app.component.html',
+})
 export class AppComponent {
- locale: 'en'|'es'=(localStorage.getItem('airport-locale') as 'en'|'es')||'en'; authForm; form; signedIn=false; review=false; success=false; busy=false; error=''; uid='';
- constructor(fb:FormBuilder,private http:HttpClient){this.authForm=fb.group({email:['',Validators.required],password:['',Validators.required]});this.form=fb.group({airline:['',Validators.required],flightNumber:['',Validators.required],arrivalDate:['',Validators.required],arrivalTime:['',Validators.required],numOfGuests:[1,[Validators.required,Validators.min(1)]],comments:['']});onAuthStateChanged(auth,user=>{this.signedIn=!!user;this.uid=user?.uid||'';if(user)this.restore();});}
- setLocale(locale:'en'|'es'){this.locale=locale;localStorage.setItem('airport-locale',locale);document.documentElement.lang=locale;}
- t(key:string){const es:Record<string,string>={receivedTitle:'Hemos recibido tus datos de llegada',nextStep:'Nuestro equipo coordinará tu recogida con estos datos.',recapTitle:'Resumen de llegada',facebook:'Síguenos en Facebook',welcome:'Bienvenido/a, viajero/a',signinshare:'Inicia sesión para compartir los datos de tu vuelo.',google:'Continuar con Google',orEmail:'o continúa con tu correo electrónico',email:'Correo electrónico',password:'Contraseña',signin:'Iniciar sesión',create:'Crear una cuenta',arrival:'DETALLES DE LLEGADA',review:'REVISAR TUS DATOS',received:'LLEGADA RECIBIDA',smooth:'Una llegada más fácil comienza aquí.',mission:'Ofrecer el mejor producto con el mejor servicio, punto.',vacation:'¡Pronto estarás de vacaciones!',flightlands:'Ingresa el vuelo que aterriza en el aeropuerto de recogida.',thanks:'Gracias: el equipo de recogida recibió tus datos de llegada.',airline:'Aerolínea',flight:'Número de vuelo',date:'Fecha de llegada',time:'Hora local de llegada',travelers:'Viajeros que necesitan recogida',notes:'Notas para la recogida',optional:'(opcional)',reviewButton:'Revisar los datos de llegada',edit:'Editar datos',send:'Enviar datos de llegada',sending:'Enviando los datos de llegada…',signing:'Iniciando sesión…',airlineError:'Ingresa la aerolínea.',flightError:'Ingresa el número de vuelo.',dateError:'Elige una fecha de llegada válida.',timeError:'Ingresa la hora local de llegada.',guestError:'Ingresa al menos un viajero.',pickupNotes:'¿Hay algo que deba saber tu conductor?',company:'MONSTER RESERVATIONS GROUP',signOut:'Cerrar sesión',successTitle:'Hemos recibido tus datos de llegada',check:'Revisa los datos de llegada',tell:'Cuéntanos sobre tu vuelo'};const en:Record<string,string>={receivedTitle:'We’ve received your arrival details',nextStep:'Our team will use these details to coordinate your airport pickup.',recapTitle:'Arrival recap',facebook:'Follow Us on Facebook',welcome:'Welcome, traveler',signinshare:'Sign in to share your flight details.',google:'Continue with Google',orEmail:'or continue with email',email:'Email address',password:'Password',create:'Create an account',flightlands:'Enter the flight that lands at your pickup airport.',thanks:'Thanks. Your pickup team has your arrival information.',airline:'Airline',flight:'Flight number',date:'Arrival date',time:'Local arrival time',travelers:'Travelers needing pickup',notes:'Pickup notes',optional:'(optional)',reviewButton:'Review arrival details',edit:'Edit details',pickupNotes:'Anything your driver should know?',company:'MONSTER RESERVATIONS GROUP',smooth:'A smoother arrival starts here.',mission:'To offer the best product with the best service, period.',vacation:'Vacation soon!'};return this.locale==='es'?(es[key]||en[key]||key):(en[key]||key);}
- invalid(n:string){const c=this.form.get(n);return !!c?.invalid&&c.touched;}
- async signIn(which:string){if(this.busy)return;this.busy=true;this.error='';try{if(which==='google')await signInWithPopup(auth,new GoogleAuthProvider());else await signInWithEmailAndPassword(auth,this.authForm.value.email||'',this.authForm.value.password||'');}catch(e:any){this.error=this.authError(e);}finally{this.busy=false;}}
- async createAccount(){if(this.busy)return;this.busy=true;this.error='';try{await createUserWithEmailAndPassword(auth,this.authForm.value.email||'',this.authForm.value.password||'');}catch(e:any){this.error=this.authError(e);}finally{this.busy=false;}}
- private authError(e:any){const messages:Record<string,string>={'auth/invalid-credential':'Email or password is incorrect.','auth/email-already-in-use':'An account already exists for this email.','auth/weak-password':'Choose a password with at least 6 characters.','auth/invalid-email':'Enter a valid email address.','auth/popup-closed-by-user':'Google sign-in was closed before it finished.','auth/popup-blocked':'Allow popups for this site, then try Google sign-in again.','auth/unauthorized-domain':'This site is not authorized for Firebase sign-in. Add its domain in Firebase Authentication settings.'};return messages[e?.code]||'Sign-in could not be completed. Please try again.';}
- async signOut(){this.save();try{await firebaseSignOut(auth);}catch{this.error='Sign-out could not be completed. Please try again.';return;}this.form.reset({numOfGuests:1});this.review=false;this.success=false;}
- key(){return 'airport-draft:'+this.uid;}
- save(){localStorage.setItem(this.key(),JSON.stringify(this.form.getRawValue()));}
- restore(){const s=localStorage.getItem(this.key());if(s)try{this.form.patchValue(JSON.parse(s));}catch{localStorage.removeItem(this.key());}}
- reviewDetails(){this.form.markAllAsTouched();if(this.form.valid){this.review=true;this.save();}}
- async submit(){if(this.busy)return;this.busy=true;this.error='';const idkey=localStorage.getItem(this.key()+':id')||crypto.randomUUID();localStorage.setItem(this.key()+':id',idkey);try{const token=await auth.currentUser?.getIdToken();if(!token)throw new Error('Authentication required');await firstValueFrom(this.http.post(`${apiBaseUrl}/api/flight`,this.form.getRawValue(),{headers:{'Idempotency-Key':idkey,'Authorization':`Bearer ${token}`}}));this.success=true;localStorage.removeItem(this.key());localStorage.removeItem(this.key()+':id');}catch{this.error='We couldn’t confirm receipt. Your details are saved. Please contact your travel advisor before trying again.';}finally{this.busy=false;}}
+  locale: Locale = localStorage.getItem('airport-locale') === 'es' ? 'es' : 'en';
+  authForm: FormGroup;
+  form: FormGroup;
+  signedIn = false;
+  review = false;
+  success = false;
+  busy = false;
+  error = '';
+  uid = '';
+
+  constructor(
+    formBuilder: FormBuilder,
+    private http: HttpClient,
+    private host: ElementRef<HTMLElement>,
+    private injector: Injector,
+  ) {
+    this.authForm = formBuilder.group({
+      email: ['', [Validators.required, Validators.email]],
+      password: ['', Validators.required],
+    });
+
+    this.form = formBuilder.group({
+      airline: ['', [Validators.required, Validators.pattern(/\S/)]],
+      flightNumber: ['', [Validators.required, Validators.pattern(/\S/)]],
+      arrivalDate: ['', Validators.required],
+      arrivalTime: ['', Validators.required],
+      numOfGuests: [1, [Validators.required, Validators.min(1), Validators.pattern(/^\d+$/)]],
+      comments: [''],
+    });
+
+    document.documentElement.lang = this.locale;
+    onAuthStateChanged(auth, (user) => {
+      if (this.uid !== (user?.uid ?? '')) {
+        this.form.reset({ numOfGuests: 1 });
+        this.review = false;
+        this.success = false;
+      }
+
+      this.signedIn = !!user;
+      this.uid = user?.uid || '';
+
+      if (user) {
+        this.restore();
+      }
+    });
+  }
+
+  setLocale(locale: Locale): void {
+    this.locale = locale;
+    localStorage.setItem('airport-locale', locale);
+    document.documentElement.lang = locale;
+  }
+
+  t(key: TranslationKey): string {
+    return translations[this.locale][key];
+  }
+
+  invalid(name: string): boolean {
+    const control = this.form.get(name);
+    return !!control?.invalid && control.touched;
+  }
+
+  async signIn(method: SignInMethod): Promise<void> {
+    if (this.busy || (method === 'email' && this.authForm.invalid)) return;
+
+    this.busy = true;
+    this.error = '';
+
+    try {
+      if (method === 'google') {
+        await signInWithPopup(auth, new GoogleAuthProvider());
+      } else {
+        await signInWithEmailAndPassword(
+          auth,
+          this.authForm.value.email || '',
+          this.authForm.value.password || '',
+        );
+      }
+      this.authForm.reset();
+      this.focusAfterRender('#flight-heading');
+    } catch (error: unknown) {
+      this.error = this.authError(error);
+    } finally {
+      this.busy = false;
+    }
+  }
+
+  private authError(error: unknown): string {
+    const code =
+      typeof error === 'object' && error !== null && 'code' in error
+        ? String((error as { code: unknown }).code)
+        : '';
+
+    return authErrorMessages[code] || 'Sign-in could not be completed. Please try again.';
+  }
+
+  async signOut(): Promise<void> {
+    if (this.busy) return;
+    const draftKey = this.draftKey();
+
+    try {
+      await firebaseSignOut(auth);
+      sessionStorage.removeItem(draftKey);
+      this.error = '';
+      this.focusAfterRender('#sign-in-heading');
+    } catch {
+      this.error = 'Sign-out could not be completed. Please try again.';
+    }
+  }
+
+  private focusAfterRender(selector: string): void {
+    afterNextRender(() => this.host.nativeElement.querySelector<HTMLElement>(selector)?.focus(), {
+      injector: this.injector,
+    });
+  }
+
+  private draftKey(): string {
+    return `airport-draft:${this.uid}`;
+  }
+
+  private idempotencyKey(): string {
+    return `${this.draftKey()}:id`;
+  }
+
+  private save(): void {
+    sessionStorage.setItem(this.draftKey(), JSON.stringify(this.form.getRawValue()));
+  }
+
+  private restore(): void {
+    const key = this.draftKey();
+    const savedDraft = sessionStorage.getItem(key) ?? localStorage.getItem(key);
+    // Remove drafts persisted by older versions after moving them into this tab.
+    if (savedDraft) sessionStorage.setItem(key, savedDraft);
+    localStorage.removeItem(key);
+    if (!savedDraft) return;
+
+    try {
+      this.form.patchValue(JSON.parse(savedDraft));
+    } catch {
+      sessionStorage.removeItem(this.draftKey());
+    }
+  }
+
+  reviewDetails(): void {
+    this.form.markAllAsTouched();
+
+    if (!this.form.valid) {
+      this.host.nativeElement
+        .querySelector<HTMLElement>('form input[aria-invalid="true"], form input.ng-invalid')
+        ?.focus();
+      return;
+    }
+
+    this.error = '';
+    this.review = true;
+    this.save();
+    this.focusAfterRender('#flight-heading');
+  }
+
+  editDetails(): void {
+    this.review = false;
+    this.error = '';
+    this.focusAfterRender('#airline');
+  }
+
+  async submit(): Promise<void> {
+    if (this.busy) return;
+
+    this.busy = true;
+    this.error = '';
+
+    const key = localStorage.getItem(this.idempotencyKey()) || crypto.randomUUID();
+    localStorage.setItem(this.idempotencyKey(), key);
+
+    try {
+      const token = await auth.currentUser?.getIdToken();
+      if (!token) throw new Error('Authentication required');
+
+      const result = await firstValueFrom(
+        this.http.post<{ state: string }>(`${apiBaseUrl}/api/flight`, this.form.getRawValue(), {
+          headers: {
+            'Idempotency-Key': key,
+            Authorization: `Bearer ${token}`,
+          },
+        }),
+      );
+
+      if (result.state !== 'success') {
+        this.error = 'Your submission is still pending. Please check with your travel advisor.';
+        return;
+      }
+
+      this.success = true;
+      this.focusAfterRender('#confirmation-title');
+      sessionStorage.removeItem(this.draftKey());
+      localStorage.removeItem(this.idempotencyKey());
+    } catch {
+      this.error =
+        'We couldn’t confirm receipt. Your details are saved in this tab. Please contact your travel advisor before trying again.';
+    } finally {
+      this.busy = false;
+    }
+  }
 }

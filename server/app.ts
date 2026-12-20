@@ -1,33 +1,240 @@
-import express from 'express';
+import { payload, validate, submitBatch, type SubmissionResult } from '../shared/flights';
 import crypto from 'node:crypto';
+import express from 'express';
 import admin from 'firebase-admin';
 
-export const app=express();
-app.use(express.json({limit:'32kb'}));
-// Private traveler and submission responses must never be stored by browser or shared caches.
-app.use('/api',(_req,res,next)=>{res.setHeader('Cache-Control','no-store, no-cache, must-revalidate, private');res.setHeader('Pragma','no-cache');res.setHeader('Expires','0');next();});
-const memory=new Map<string,any>();
-if(!admin.apps.length&&(process.env['FIREBASE_CONFIG']||process.env['K_SERVICE']))admin.initializeApp();
-const db=admin.apps.length?admin.firestore():null;
-const stub=process.env['STUB_FLIGHT_API']==='true';
-const realDate=(s:string)=>/^\d{4}-\d{2}-\d{2}$/.test(s)&&!Number.isNaN(Date.parse(s))&&new Date(s).toISOString().slice(0,10)===s;
-export function validate(x:any){const errors:Record<string,string>={};if(typeof x?.airline!=='string'||!x.airline.trim())errors['airline']='Airline is required.';if(typeof x?.flightNumber!=='string'||!x.flightNumber.trim())errors['flightNumber']='Flight number is required.';if(!realDate(x?.arrivalDate))errors['arrivalDate']='Use a real date in YYYY-MM-DD format.';if(typeof x?.arrivalTime!=='string'||!/^([01]\d|2[0-3]):[0-5]\d$/.test(x.arrivalTime))errors['arrivalTime']='Use local time in HH:mm format.';if(typeof x?.numOfGuests!=='number'||!Number.isInteger(x.numOfGuests)||x.numOfGuests<1)errors['numOfGuests']='Enter a positive whole number.';if(x?.comments!==undefined&&typeof x.comments!=='string')errors['comments']='Comments must be text.';return errors;}
-export function payload(x:any){const o:any={airline:x.airline.trim(),flightNumber:x.flightNumber.trim(),arrivalDate:x.arrivalDate,arrivalTime:x.arrivalTime,numOfGuests:x.numOfGuests};if(typeof x.comments==='string'&&x.comments.trim())o.comments=x.comments.trim();return o;}
-async function uidFor(req:any,res:any,next:any){try{if(stub){req.uid='dev-traveler';return next();}const h=req.get('authorization')||'';if(!h.startsWith('Bearer '))return res.status(401).json({error:'Authentication required.'});const decoded=await admin.auth().verifyIdToken(h.slice(7));req.uid=decoded.uid;next();}catch{return res.status(401).json({error:'Invalid authentication.'});}}
-app.get('/api/health',(_req,res)=>res.json({ok:true,stub}));
-const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-const digest=(s:string)=>crypto.createHash('sha256').update(s).digest('hex');
-export async function submitFlight(uid:string,key:string,flight:any):Promise<{status:number;body:any}>{
- if(!uuidPattern.test(key))return {status:400,body:{state:'failed',error:'A valid UUID idempotency key is required.'}};
- const errors=validate(flight);if(Object.keys(errors).length)return {status:400,body:{state:'failed',error:'Please correct the highlighted fields.',fields:errors}};
- if(!stub&&(!process.env['FLIGHT_API_TOKEN']||!process.env['CANDIDATE_NAME']))return {status:503,body:{state:'failed',error:'Flight submission service is not configured.'}};
- const data=payload(flight),fingerprint=digest(JSON.stringify(data)),id=`${uid}:${key}`;let record:any,winner=false,ref:any;
- try{if(db){ref=db.collection('flightSubmissions').doc(digest(id));record=await db.runTransaction(async tx=>{const snap=await tx.get(ref);if(snap.exists)return snap.data();const r={uid,key,fingerprint,state:'pending',at:Date.now(),createdAt:admin.firestore.FieldValue.serverTimestamp()};tx.create(ref,r);winner=true;return r;});}else{record=memory.get(id);if(!record){record={uid,key,fingerprint,state:'pending',at:Date.now()};memory.set(id,record);winner=true;}}}catch{return {status:500,body:{state:'failed',error:'Could not record submission.'}};}
- if(record.fingerprint!==fingerprint)return {status:409,body:{state:'failed',error:'This key was already used for different details.'}};
- if(!winner){if(record.state==='success')return {status:200,body:{state:'success'}};if(record.state==='failed')return {status:502,body:{state:'failed',error:record.error}};if(record.state==='uncertain'||Date.now()-record.at>120000){record.state='uncertain';return {status:504,body:{state:'uncertain',message:'We couldn’t confirm receipt.'}};}return {status:202,body:{state:'pending'}};}
- try{if(!stub){const r=await fetch(process.env['FLIGHT_API_URL']||'https://us-central1-crm-sdk.cloudfunctions.net/flightInfoChallenge',{method:'POST',headers:{'Content-Type':'application/json','token':process.env['FLIGHT_API_TOKEN']||'','candidate':process.env['CANDIDATE_NAME']||''},body:JSON.stringify(data),signal:AbortSignal.timeout(12000)});if(!r.ok){record.state='failed';record.error='Upstream rejected the flight submission.';if(db)await ref.update({state:'failed',error:record.error});return {status:502,body:{state:'failed',error:record.error}};}}record.state='success';if(db)await ref.update({state:'success',result:{state:'success'},completedAt:admin.firestore.FieldValue.serverTimestamp()});return {status:200,body:{state:'success'}};}catch{record.state='uncertain';if(db)await ref.update({state:'uncertain'}).catch(()=>{});return {status:504,body:{state:'uncertain',message:'We couldn’t confirm receipt.'}};}
+export const app = express();
+app.use(express.json({ limit: '32kb' }));
+
+// Private traveler and submission responses must not be stored by shared caches.
+app.use('/api', (_request, response, next) => {
+  response.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, private');
+  response.setHeader('Pragma', 'no-cache');
+  response.setHeader('Expires', '0');
+  next();
+});
+
+const memory = new Map<string, any>();
+
+if (!admin.apps.length && (process.env['FIREBASE_CONFIG'] || process.env['K_SERVICE'])) {
+  admin.initializeApp();
 }
-export async function runPool<T,R>(items:T[],limit:number,worker:(item:T,index:number)=>Promise<R>):Promise<R[]>{const results=new Array<R>(items.length);let next=0;const workers=Array.from({length:Math.min(limit,items.length)},async()=>{while(true){const index=next++;if(index>=items.length)return;try{results[index]=await worker(items[index],index);}catch(e){results[index]={status:500,body:{state:'failed',error:'Unexpected submission failure.'}} as R;}}});await Promise.all(workers);return results;}
-app.post('/api/flight',uidFor,async(req:any,res)=>{const result=await submitFlight(req.uid,req.get('Idempotency-Key')||'',req.body);res.status(result.status).json(result.body);});
-app.post('/api/flights/batch',uidFor,async(req:any,res)=>{const items=req.body?.items;if(!Array.isArray(items)||items.length<1||items.length>10)return res.status(400).json({error:'Batch must contain between 1 and 10 items.'});const results=await runPool(items,3,async(item:any)=>{if(!item||typeof item!=='object'||Array.isArray(item)||!('idempotencyKey'in item)||!('flight'in item))return {status:400,body:{state:'invalid',error:'Each item must include flight and idempotencyKey.'}};return submitFlight(req.uid,item.idempotencyKey,item.flight);});res.json({results:results.map((r,index)=>({index,state:r.body.state==='success'?'confirmed':r.body.state==='failed'?(r.status===502?'rejected':r.status===400||r.status===409?'invalid':'not_attempted'):r.body.state==='pending'?'in_progress':r.body.state,...(r.body.error?{error:r.body.error}:{}),...(r.body.message?{message:r.body.message}:{}),...(r.body.fields?{fields:r.body.fields}:{})}))});});
-app.use((err:any,_req:any,res:any,_next:any)=>{if(err instanceof SyntaxError)return res.status(400).json({error:'Malformed JSON.'});res.status(500).json({error:'Unexpected server error.'});});
+
+const db = admin.apps.length ? admin.firestore() : null;
+const stub = process.env['STUB_FLIGHT_API'] === 'true';
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const defaultFlightApiUrl = 'https://us-central1-crm-sdk.cloudfunctions.net/flightInfoChallenge';
+
+interface AuthenticatedRequest extends express.Request {
+  uid?: string;
+}
+
+async function requireUser(
+  request: AuthenticatedRequest,
+  response: express.Response,
+  next: express.NextFunction,
+): Promise<void> {
+  try {
+    if (stub) {
+      request.uid = 'dev-traveler';
+      next();
+      return;
+    }
+
+    const authorization = request.get('authorization') || '';
+    if (!authorization.startsWith('Bearer ')) {
+      response.status(401).json({ error: 'Authentication required.' });
+      return;
+    }
+
+    const decodedToken = await admin.auth().verifyIdToken(authorization.slice(7));
+    request.uid = decodedToken.uid;
+    next();
+  } catch {
+    response.status(401).json({ error: 'Invalid authentication.' });
+  }
+}
+
+app.get('/api/health', (_request, response) => {
+  response.json({ ok: true, stub });
+});
+
+const digest = (value: string): string => crypto.createHash('sha256').update(value).digest('hex');
+
+export async function submitFlight(
+  uid: string,
+  key: string,
+  flight: any,
+): Promise<SubmissionResult> {
+  if (!uuidPattern.test(key)) {
+    return {
+      status: 400,
+      body: { state: 'failed', error: 'A valid UUID idempotency key is required.' },
+    };
+  }
+
+  const errors = validate(flight);
+  if (Object.keys(errors).length > 0) {
+    return {
+      status: 400,
+      body: { state: 'failed', error: 'Please correct the highlighted fields.', fields: errors },
+    };
+  }
+
+  if (!stub && (!process.env['FLIGHT_API_TOKEN'] || !process.env['CANDIDATE_NAME'])) {
+    return {
+      status: 503,
+      body: { state: 'failed', error: 'Flight submission service is not configured.' },
+    };
+  }
+
+  const data = payload(flight);
+  const fingerprint = digest(JSON.stringify(data));
+  const id = `${uid}:${key}`;
+  let record: any;
+  let isNewSubmission = false;
+  let firestoreReference: admin.firestore.DocumentReference | undefined;
+
+  try {
+    if (db) {
+      firestoreReference = db.collection('flightSubmissions').doc(digest(id));
+      record = await db.runTransaction(async (transaction) => {
+        const snapshot = await transaction.get(firestoreReference!);
+        if (snapshot.exists) return snapshot.data();
+
+        const newRecord = {
+          uid,
+          key,
+          fingerprint,
+          state: 'pending',
+          at: Date.now(),
+          createdAt: admin.firestore.FieldValue.serverTimestamp(),
+        };
+
+        transaction.create(firestoreReference!, newRecord);
+        isNewSubmission = true;
+        return newRecord;
+      });
+    } else {
+      record = memory.get(id);
+      if (!record) {
+        record = { uid, key, fingerprint, state: 'pending', at: Date.now() };
+        memory.set(id, record);
+        isNewSubmission = true;
+      }
+    }
+  } catch {
+    return { status: 500, body: { state: 'failed', error: 'Could not record submission.' } };
+  }
+
+  if (record.fingerprint !== fingerprint) {
+    return {
+      status: 409,
+      body: { state: 'failed', error: 'This key was already used for different details.' },
+    };
+  }
+
+  if (!isNewSubmission) {
+    if (record.state === 'success') {
+      return { status: 200, body: { state: 'success' } };
+    }
+    if (record.state === 'failed') {
+      return { status: 502, body: { state: 'failed', error: record.error } };
+    }
+    if (record.state === 'uncertain' || Date.now() - record.at > 120_000) {
+      record.state = 'uncertain';
+      return {
+        status: 504,
+        body: { state: 'uncertain', message: 'We couldn’t confirm receipt.' },
+      };
+    }
+
+    return { status: 202, body: { state: 'pending' } };
+  }
+
+  try {
+    if (!stub) {
+      const response = await fetch(process.env['FLIGHT_API_URL'] || defaultFlightApiUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          token: process.env['FLIGHT_API_TOKEN'] || '',
+          candidate: process.env['CANDIDATE_NAME'] || '',
+        },
+        body: JSON.stringify(data),
+        signal: AbortSignal.timeout(12_000),
+      });
+
+      if (!response.ok) {
+        record.state = 'failed';
+        record.error = 'Upstream rejected the flight submission.';
+        if (db && firestoreReference) {
+          await firestoreReference.update({ state: 'failed', error: record.error });
+        }
+
+        return { status: 502, body: { state: 'failed', error: record.error } };
+      }
+    }
+
+    record.state = 'success';
+    if (db && firestoreReference) {
+      await firestoreReference.update({
+        state: 'success',
+        result: { state: 'success' },
+        completedAt: admin.firestore.FieldValue.serverTimestamp(),
+      });
+    }
+
+    return { status: 200, body: { state: 'success' } };
+  } catch {
+    record.state = 'uncertain';
+    if (db && firestoreReference) {
+      await firestoreReference.update({ state: 'uncertain' }).catch(() => undefined);
+    }
+
+    return {
+      status: 504,
+      body: { state: 'uncertain', message: 'We couldn’t confirm receipt.' },
+    };
+  }
+}
+
+app.post('/api/flight', requireUser, async (request: AuthenticatedRequest, response) => {
+  const result = await submitFlight(
+    request.uid!,
+    request.get('Idempotency-Key') || '',
+    request.body,
+  );
+  response.status(result.status).json(result.body);
+});
+
+app.post('/api/flights/batch', requireUser, async (request: AuthenticatedRequest, response) => {
+  const items = request.body?.items;
+  if (!Array.isArray(items) || items.length < 1 || items.length > 10) {
+    response.status(400).json({ error: 'Batch must contain between 1 and 10 items.' });
+    return;
+  }
+
+  const results = await submitBatch(items, async (key, flight) => {
+    const result = await submitFlight(request.uid!, key, flight);
+    if (result.body.state === 'pending') result.body.state = 'in_progress';
+    return result;
+  });
+  response.json({ results });
+});
+
+app.use(
+  (
+    error: any,
+    _request: express.Request,
+    response: express.Response,
+    _next: express.NextFunction,
+  ) => {
+    if (error instanceof SyntaxError) {
+      response.status(400).json({ error: 'Malformed JSON.' });
+      return;
+    }
+
+    response.status(500).json({ error: 'Unexpected server error.' });
+  },
+);

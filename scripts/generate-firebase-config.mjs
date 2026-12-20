@@ -1,27 +1,27 @@
-import {readFile, writeFile} from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
+import { parseEnv } from 'node:util';
 
-let envFile = '';
+let localEnv = {};
 try {
-  envFile = await readFile('.env', 'utf8');
+  localEnv = parseEnv(await readFile('.env', 'utf8'));
 } catch (error) {
   if (error.code !== 'ENOENT') throw error;
 }
 
-const fileValue = envFile.match(/^\s*FIREBASE_API_KEY\s*=\s*(.*?)\s*$/m)?.[1]
-  ?.replace(/^(?:"([^"]*)"|'([^']*)')$/, (_, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
-const apiKey = process.env['FIREBASE_API_KEY'] || fileValue;
+const apiKey = process.env['FIREBASE_API_KEY'] || localEnv.FIREBASE_API_KEY;
 if (!apiKey) {
   throw new Error('Set FIREBASE_API_KEY in the local .env file or in the frontend build environment.');
 }
 
-let apiBaseUrl = process.env['API_BASE_URL'] || '';
-if (!apiBaseUrl) {
-  apiBaseUrl = envFile.match(/^\s*API_BASE_URL\s*=\s*(.*?)\s*$/m)?.[1]
-    ?.replace(/^(?:"([^"]*)"|'([^']*)')$/, (_, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted) || '';
-}
-apiBaseUrl = apiBaseUrl.replace(/\/$/, '');
+// Local Angular development uses the proxy to reach the local API on port 8080.
+const useLocalApi = process.argv.includes('--local-api');
+const apiBaseUrl = useLocalApi
+  ? ''
+  : (process.env['API_BASE_URL'] || localEnv.API_BASE_URL || '').replace(/\/$/, '');
 
-await writeFile(
-  'src/app/firebase-config.generated.ts',
-  `// Generated from the local build environment. Do not commit.\nexport const firebaseApiKey = ${JSON.stringify(apiKey)};\nexport const apiBaseUrl = ${JSON.stringify(apiBaseUrl)};\n`,
-);
+const generatedConfig = `// Generated from the local build environment. Do not commit.
+export const firebaseApiKey = ${JSON.stringify(apiKey)};
+export const apiBaseUrl = ${JSON.stringify(apiBaseUrl)};
+`;
+
+await writeFile('src/app/firebase-config.generated.ts', generatedConfig);
