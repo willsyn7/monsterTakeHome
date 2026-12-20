@@ -292,8 +292,13 @@ export class AppComponent {
       const token = await auth.currentUser?.getIdToken();
       if (!token) throw new Error('Authentication required');
 
+      const { comments, ...flight } = this.form.getRawValue();
+      // Angular form resets and older drafts can leave optional comments as null.
+      const notes = typeof comments === 'string' ? comments.trim() : '';
+      const flightPayload = notes ? { ...flight, comments: notes } : flight;
+
       const result = await firstValueFrom(
-        this.http.post<{ state: string }>(`${apiBaseUrl}/api/flight`, this.form.getRawValue(), {
+        this.http.post<{ state: string }>(`${apiBaseUrl}/api/flight`, flightPayload, {
           headers: {
             'Idempotency-Key': key,
             Authorization: `Bearer ${token}`,
