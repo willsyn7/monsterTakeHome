@@ -27,5 +27,5 @@ if (!response.ok) {
 }
 
 // The fragment stays in the browser when it requests the page.
-console.log(`${site}/#invite=${code}`);
+console.log(`${site}/review/#invite=${code}`);
 console.log(`Expires ${new Date(expiresAt).toISOString()} (UTC)`);

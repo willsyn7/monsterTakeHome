@@ -98,7 +98,7 @@ API_BASE_URL=https://monstertakehome.synwill7777.workers.dev
 Use the actual Worker URL shown in Cloudflare. Then build and deploy Hosting:
 
 ```sh
-npm run build
+npm run build -- --configuration production
 npx firebase deploy --only hosting
 ```
 
@@ -120,7 +120,7 @@ review email:
 node scripts/create-flight-invite.mjs
 ```
 
-The command prints a Firebase Hosting link and the UTC expiration time. The
+The command prints a Firebase Hosting link under `/review/#invite=…` and the UTC expiration time. The
 invite expires seven days after it is issued, including after redemption.
 Treat the link as a credential until the reviewer claims it. Firestore stores
 the SHA-256 hash of the code and records the first Firebase user ID to redeem it.
