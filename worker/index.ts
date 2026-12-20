@@ -13,8 +13,10 @@ const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}
 const jwksUrl =
   'https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com';
 const encoder = new TextEncoder();
+const firestoreDatabaseName = (projectId: string) =>
+  `projects/${projectId}/databases/(default)`;
 const firestoreDatabaseRoot = (projectId: string) =>
-  `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)`;
+  `https://firestore.googleapis.com/v1/${firestoreDatabaseName(projectId)}`;
 const firestoreRoot = (projectId: string) =>
   `https://firestore.googleapis.com/v1/projects/${projectId}/databases/(default)/documents`;
 
@@ -75,7 +77,7 @@ async function createSubmission(
         writes: [
           {
             update: {
-              name: `${firestoreRoot(projectId)}/flightSubmissions/${id}`,
+              name: `${firestoreDatabaseName(projectId)}/documents/flightSubmissions/${id}`,
               fields: firestoreFields(value),
             },
             currentDocument: { exists: false },
@@ -114,7 +116,7 @@ async function updateSubmission(
         writes: [
           {
             update: {
-              name: `${firestoreRoot(projectId)}/flightSubmissions/${id}`,
+              name: `${firestoreDatabaseName(projectId)}/documents/flightSubmissions/${id}`,
               fields: firestoreFields(updates),
             },
             updateMask: { fieldPaths: Object.keys(updates) },
